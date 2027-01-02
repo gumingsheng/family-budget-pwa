@@ -281,6 +281,15 @@ function computeTotals() {
   const totalLiquid = totalCash + totalInvest;
   const totalDebt = sumList(state.loans);
   const totalLoanPay = sumList(state.loanPayments);
+  const firstHalfLoanPay = state.loanPayments
+    .filter((lp) => lp.dueDay >= 1 && lp.dueDay <= 15)
+    .reduce((acc, lp) => acc + (Number(lp.amount) || 0), 0);
+  const secondHalfLoanPay = state.loanPayments
+    .filter((lp) => lp.dueDay >= 16 && lp.dueDay <= 31)
+    .reduce((acc, lp) => acc + (Number(lp.amount) || 0), 0);
+  const unscheduledLoanCount = state.loanPayments.filter(
+    (lp) => !(lp.dueDay >= 1 && lp.dueDay <= 31)
+  ).length;
   const cashMonths = totalExpense > 0 ? totalCash / totalExpense : 0;
 
   return {
@@ -294,6 +303,9 @@ function computeTotals() {
     totalLiquid,
     totalDebt,
     totalLoanPay,
+    firstHalfLoanPay,
+    secondHalfLoanPay,
+    unscheduledLoanCount,
     cashMonths
   };
 }
@@ -460,9 +472,16 @@ function renderAll() {
     scheduleCard.innerHTML =
       '<div class="empty-row">暂未添加房贷/投资贷款月供明细。<br>点右上角「管理细项」逐笔录入还款日、利率与金额，首页会自动按日期排序。</div>';
   } else {
+    const unschedNote =
+      t.unscheduledLoanCount > 0 ? ` · 含 ${t.unscheduledLoanCount} 笔未填日期` : '';
     scheduleCard.innerHTML =
       `<div class="list-rows">${sortedPayments.map((lp) => buildLoanPaymentRowHtml(lp, false)).join('')}</div>` +
-      `<div class="schedule-footer"><span>本月贷款月供合计（${sortedPayments.length} 笔）</span><strong>${formatMoney(t.totalLoanPay)}</strong></div>`;
+      `<div class="half-month-grid">` +
+        `<div class="half-month-item"><span>上半月 (1–15日)</span><strong>${formatMoney(t.firstHalfLoanPay)}</strong></div>` +
+        `<div class="half-month-divider"></div>` +
+        `<div class="half-month-item"><span>下半月 (16–31日)</span><strong>${formatMoney(t.secondHalfLoanPay)}</strong></div>` +
+      `</div>` +
+      `<div class="schedule-footer has-top-border"><span>本月贷款月供合计（${sortedPayments.length} 笔${unschedNote}）</span><strong>${formatMoney(t.totalLoanPay)}</strong></div>`;
   }
 
   // Expenses Tab
