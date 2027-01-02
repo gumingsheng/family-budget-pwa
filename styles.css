@@ -1014,3 +1014,42 @@ button, input {
   outline: 2px solid var(--primary);
   border-color: transparent;
 }
+
+/* ===== v3: Half-month loan payment subtotals ===== */
+.half-month-grid {
+  display: grid;
+  grid-template-columns: 1fr 1px 1fr;
+  align-items: center;
+  background: var(--surface-alt);
+  border-top: 1px solid var(--border);
+  padding: 10px 16px;
+  gap: 12px;
+}
+
+.half-month-divider {
+  width: 1px;
+  height: 30px;
+  background: var(--border);
+}
+
+.half-month-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.half-month-item span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.half-month-item strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.schedule-footer.has-top-border {
+  border-top: 1px solid var(--border);
+}
