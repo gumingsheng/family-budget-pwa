@@ -1,4 +1,4 @@
-const CACHE_NAME = 'family-budget-pwa-v1';
+const CACHE_NAME = 'family-budget-pwa-v2';
 const ASSETS = [
   './',
   './index.html',
