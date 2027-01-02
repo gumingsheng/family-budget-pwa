@@ -840,3 +840,177 @@ button, input {
   color: var(--text-muted);
   font-size: 13px;
 }
+
+/* ===== v2 Enhancements: Investments & Loan Payment Calendar ===== */
+.card-total.accent {
+  color: var(--primary);
+}
+
+.kpi-card.kpi-accent {
+  border-color: var(--primary-soft);
+  background: var(--primary-soft);
+}
+
+.kpi-card.kpi-accent .kpi-value {
+  color: var(--primary);
+}
+
+.invest-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+}
+
+.invest-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.invest-group-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.invest-subtotal {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.mini-add-btn {
+  border: 1px solid var(--primary);
+  background: transparent;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mini-add-btn:active {
+  background: var(--primary-soft);
+}
+
+/* Due-day badge for loan schedule */
+.loan-row-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.due-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.05;
+}
+
+.due-badge small {
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.due-badge.invest-loan {
+  background: rgba(217, 119, 6, 0.14);
+  color: var(--amber);
+}
+
+.due-badge.unscheduled {
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.meta-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.meta-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--text-muted);
+}
+
+.meta-tag.mortgage {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.meta-tag.investment {
+  background: rgba(217, 119, 6, 0.14);
+  color: var(--amber);
+}
+
+.meta-tag.rate {
+  color: var(--blue);
+  background: rgba(10, 132, 255, 0.1);
+}
+
+.schedule-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 16px;
+  background: var(--surface-alt);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.schedule-footer strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+/* Modal 2-column row & select */
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.field select {
+  width: 100%;
+  padding: 12px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 15px;
+}
+
+.field select:focus {
+  outline: 2px solid var(--primary);
+  border-color: transparent;
+}
