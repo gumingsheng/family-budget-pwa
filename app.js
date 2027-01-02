@@ -10,26 +10,48 @@ const TAB_TITLES = {
   settings: '备份与设置'
 };
 
+const DEFAULT_INVEST_SLOTS = [
+  { owner: 'James', accountType: 'TFSA' },
+  { owner: 'James', accountType: 'RRSP' },
+  { owner: 'James', accountType: 'Non-Registered' },
+  { owner: 'Yoyo', accountType: 'TFSA' },
+  { owner: 'Yoyo', accountType: 'RRSP' },
+  { owner: 'Yoyo', accountType: 'Non-Registered' }
+];
+
 function uid(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function defaultInvestments() {
+  return DEFAULT_INVEST_SLOTS.map((slot) => ({
+    id: uid('inv'),
+    owner: slot.owner,
+    accountType: slot.accountType,
+    institution: '',
+    amount: 0,
+    note: ''
+  }));
+}
+
 function emptyState() {
   return {
-    version: 1,
+    version: 2,
     period: currentMonthLabel(),
     updatedAt: null,
     expenseGroups: [],
     incomes: [],
     cash: [],
+    investments: [],
     loans: [],
+    loanPayments: [],
     mortgageSplit: []
   };
 }
 
 function blankTemplateState() {
   return {
-    version: 1,
+    version: 2,
     period: currentMonthLabel(),
     updatedAt: new Date().toISOString(),
     expenseGroups: [
@@ -77,15 +99,14 @@ function blankTemplateState() {
       { id: uid('csh'), name: 'Checking Account', amount: 0, note: '' },
       { id: uid('csh'), name: 'Saving Account', amount: 0, note: '' }
     ],
+    investments: defaultInvestments(),
     loans: [
       { id: uid('lon'), name: 'Primary Mortgage', amount: 0, note: '' },
       { id: uid('lon'), name: 'Investment Mortgage', amount: 0, note: '' },
       { id: uid('lon'), name: 'DUKA Loan', amount: 0, note: '' }
     ],
-    mortgageSplit: [
-      { id: uid('spl'), name: 'Member A', amount: 0, note: '' },
-      { id: uid('spl'), name: 'Member B', amount: 0, note: '' }
-    ]
+    loanPayments: [],
+    mortgageSplit: []
   };
 }
 
@@ -104,10 +125,16 @@ function formatMoney(num) {
 }
 
 function parseMoney(raw) {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? Math.round(raw * 100) / 100 : 0;
   const cleaned = String(raw || '').replace(/[,$\s￥¥]/g, '');
   const val = parseFloat(cleaned);
   return Number.isFinite(val) ? Math.round(val * 100) / 100 : 0;
+}
+
+function parseDueDay(raw) {
+  const n = parseInt(String(raw || '').trim(), 10);
+  if (!Number.isFinite(n) || n < 1 || n > 31) return null;
+  return n;
 }
 
 function sumList(list) {
@@ -123,19 +150,30 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function sortLoanPayments(list) {
+  return [...(list || [])].sort((a, b) => {
+    const da = a.dueDay >= 1 && a.dueDay <= 31 ? a.dueDay : 999;
+    const db = b.dueDay >= 1 && b.dueDay <= 31 ? b.dueDay : 999;
+    if (da !== db) return da - db;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+}
+
 function normalizeState(raw) {
   const base = emptyState();
   if (!raw || typeof raw !== 'object') return base;
+
   const normItems = (arr, prefix) =>
     Array.isArray(arr)
       ? arr.map((x) => ({
           id: x.id || uid(prefix),
           name: String(x.name || '未命名'),
-          amount: Math.round((Number(x.amount) || 0) * 100) / 100,
+          amount: parseMoney(x.amount),
           note: String(x.note || '')
         }))
       : [];
 
+  base.version = 2;
   base.period = String(raw.period || currentMonthLabel());
   base.updatedAt = raw.updatedAt || null;
   base.expenseGroups = Array.isArray(raw.expenseGroups)
@@ -150,6 +188,41 @@ function normalizeState(raw) {
   base.cash = normItems(raw.cash, 'csh');
   base.loans = normItems(raw.loans, 'lon');
   base.mortgageSplit = normItems(raw.mortgageSplit, 'spl');
+
+  // v2: investments (if upgrading from v1 with existing data, pre-seed the 6 empty buckets once)
+  if (Array.isArray(raw.investments)) {
+    base.investments = raw.investments.map((x) => ({
+      id: x.id || uid('inv'),
+      owner: String(x.owner || 'James'),
+      accountType: String(x.accountType || 'TFSA'),
+      institution: String(x.institution || ''),
+      amount: parseMoney(x.amount),
+      note: String(x.note || '')
+    }));
+  } else {
+    const hasExistingData =
+      base.expenseGroups.length > 0 ||
+      base.incomes.length > 0 ||
+      base.cash.length > 0 ||
+      base.loans.length > 0;
+    base.investments = hasExistingData ? defaultInvestments() : [];
+  }
+
+  // v2: loanPayments (sorted by dueDay)
+  base.loanPayments = Array.isArray(raw.loanPayments)
+    ? raw.loanPayments.map((x) => ({
+        id: x.id || uid('lp'),
+        name: String(x.name || '未命名贷款'),
+        category: x.category === 'investment' ? 'investment' : 'mortgage',
+        owner: String(x.owner || ''),
+        dueDay: parseDueDay(x.dueDay),
+        rate: String(x.rate ?? '').trim(),
+        rateType: String(x.rateType || 'Variable'),
+        amount: parseMoney(x.amount),
+        note: String(x.note || '')
+      }))
+    : [];
+
   return base;
 }
 
@@ -164,6 +237,7 @@ function loadState() {
 }
 
 function saveState(silent = false) {
+  state.version = 2;
   state.updatedAt = new Date().toISOString();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   if (!silent) showToast('已保存到本机');
@@ -186,7 +260,9 @@ function isCompletelyEmpty() {
     state.expenseGroups.length === 0 &&
     state.incomes.length === 0 &&
     state.cash.length === 0 &&
-    state.loans.length === 0
+    state.loans.length === 0 &&
+    state.investments.length === 0 &&
+    state.loanPayments.length === 0
   );
 }
 
@@ -201,8 +277,10 @@ function computeTotals() {
   const remaining = totalIncome - totalExpense;
   const savingsRate = totalIncome > 0 ? (remaining / totalIncome) * 100 : 0;
   const totalCash = sumList(state.cash);
+  const totalInvest = sumList(state.investments);
+  const totalLiquid = totalCash + totalInvest;
   const totalDebt = sumList(state.loans);
-  const totalSplit = sumList(state.mortgageSplit);
+  const totalLoanPay = sumList(state.loanPayments);
   const cashMonths = totalExpense > 0 ? totalCash / totalExpense : 0;
 
   return {
@@ -212,14 +290,119 @@ function computeTotals() {
     remaining,
     savingsRate,
     totalCash,
+    totalInvest,
+    totalLiquid,
     totalDebt,
-    totalSplit,
+    totalLoanPay,
     cashMonths
   };
 }
 
+function buildLoanPaymentRowHtml(lp, clickable) {
+  const hasDay = lp.dueDay >= 1 && lp.dueDay <= 31;
+  const isInv = lp.category === 'investment';
+  const badgeClass = !hasDay
+    ? 'due-badge unscheduled'
+    : isInv
+    ? 'due-badge invest-loan'
+    : 'due-badge';
+  const badgeInner = hasDay ? `${lp.dueDay}<small>日</small>` : '待填';
+  const catLabel = isInv ? '投资贷款' : '房贷';
+  const rateText = lp.rate ? `${lp.rate}% ${lp.rateType || ''}`.trim() : lp.rateType || '';
+
+  const tags = [
+    `<span class="meta-tag ${isInv ? 'investment' : 'mortgage'}">${catLabel}</span>`,
+    lp.owner ? `<span class="meta-tag">${escapeHtml(lp.owner)}</span>` : '',
+    rateText ? `<span class="meta-tag rate">${escapeHtml(rateText)}</span>` : ''
+  ]
+    .filter(Boolean)
+    .join('');
+
+  if (clickable) {
+    return `
+      <button class="item-row" type="button" data-action="edit-loan-pay" data-item-id="${escapeHtml(lp.id)}">
+        <div class="loan-row-left">
+          <div class="${badgeClass}">${badgeInner}</div>
+          <div class="item-info">
+            <span class="item-name">${escapeHtml(lp.name)}</span>
+            <div class="meta-tags">${tags}</div>
+            ${lp.note ? `<span class="item-note">${escapeHtml(lp.note)}</span>` : ''}
+          </div>
+        </div>
+        <span class="item-amount">${formatMoney(lp.amount)}</span>
+      </button>`;
+  }
+
+  return `
+    <div class="item-row" style="cursor:default">
+      <div class="loan-row-left">
+        <div class="${badgeClass}">${badgeInner}</div>
+        <div class="item-info">
+          <span class="item-name">${escapeHtml(lp.name)}</span>
+          <div class="meta-tags">${tags}</div>
+          ${lp.note ? `<span class="item-note">${escapeHtml(lp.note)}</span>` : ''}
+        </div>
+      </div>
+      <span class="item-amount">${formatMoney(lp.amount)}</span>
+    </div>`;
+}
+
+function renderInvestmentsSection() {
+  const container = document.getElementById('investGroupsContainer');
+  if (state.investments.length === 0) {
+    container.innerHTML = '<div class="empty-row">暂无投资账户，点击下方添加或从「备份」加载空白模板。</div>';
+    return;
+  }
+
+  // Group preserving order (default 6 slots first, then any custom groups)
+  const groupMap = new Map();
+  state.investments.forEach((item) => {
+    const owner = (item.owner || '未分类').trim();
+    const acctType = (item.accountType || 'Other').trim();
+    const key = `${owner}|||${acctType}`;
+    if (!groupMap.has(key)) {
+      groupMap.set(key, { owner, acctType, items: [] });
+    }
+    groupMap.get(key).items.push(item);
+  });
+
+  const html = [];
+  groupMap.forEach((grp) => {
+    const subtotal = sumList(grp.items);
+    const rows = grp.items
+      .map((item) => {
+        const instLabel = item.institution ? item.institution : '点击填写机构（如 Manulife / Wealthsimple）';
+        return `
+          <button class="item-row" type="button" data-action="edit-invest" data-item-id="${escapeHtml(item.id)}">
+            <div class="item-info">
+              <span class="item-name" style="${item.institution ? '' : 'color:var(--text-muted);font-weight:400;'}">${escapeHtml(instLabel)}</span>
+              ${item.note ? `<span class="item-note">${escapeHtml(item.note)}</span>` : ''}
+            </div>
+            <span class="item-amount income">${formatMoney(item.amount)}</span>
+          </button>`;
+      })
+      .join('');
+
+    html.push(`
+      <div class="invest-group-header">
+        <div class="invest-group-title">
+          <span>${escapeHtml(grp.owner)} · ${escapeHtml(grp.acctType)}</span>
+        </div>
+        <div class="invest-group-right">
+          <span class="invest-subtotal">${formatMoney(subtotal)}</span>
+          <button class="mini-add-btn" type="button" data-action="add-invest-inst" data-owner="${escapeHtml(grp.owner)}" data-acct-type="${escapeHtml(grp.acctType)}">+ 机构</button>
+        </div>
+      </div>
+      <div class="list-rows">${rows}</div>
+    `);
+  });
+
+  container.innerHTML = html.join('');
+}
+
 function renderAll() {
   const t = computeTotals();
+  const sortedPayments = sortLoanPayments(state.loanPayments);
 
   document.getElementById('periodLabel').textContent = state.period;
   document.getElementById('settingsPeriodHint').textContent = state.period;
@@ -258,29 +441,28 @@ function renderAll() {
       .join('');
   }
 
-  // Overview KPIs
+  // Overview KPIs (v2 includes Total Investments & Liquid Total)
   document.getElementById('overviewCash').textContent = formatMoney(t.totalCash);
   document.getElementById('overviewCashMonths').textContent = `可覆盖 ${t.cashMonths.toFixed(1)} 个月固定支出`;
+
+  document.getElementById('overviewInvest').textContent = formatMoney(t.totalInvest);
+  const nonEmptyInstCount = state.investments.filter((i) => i.institution || i.amount > 0).length;
+  document.getElementById('overviewInvestCount').textContent =
+    nonEmptyInstCount > 0 ? `${nonEmptyInstCount} 个已填账户` : 'TFSA / RRSP / Non-Reg';
+
+  document.getElementById('overviewLiquidTotal').textContent = formatMoney(t.totalLiquid);
   document.getElementById('overviewDebt').textContent = formatMoney(t.totalDebt);
   document.getElementById('overviewDebtCount').textContent = `${state.loans.length} 笔贷款`;
 
-  // Overview Mortgage Split
-  const splitCard = document.getElementById('overviewSplitCard');
-  if (state.mortgageSplit.length === 0) {
-    splitCard.innerHTML = '<div class="empty-row">暂未设置房贷月供分摊</div>';
+  // Overview Loan Payment Calendar (sorted by dueDay across ALL owners & types)
+  const scheduleCard = document.getElementById('overviewLoanScheduleCard');
+  if (sortedPayments.length === 0) {
+    scheduleCard.innerHTML =
+      '<div class="empty-row">暂未添加房贷/投资贷款月供明细。<br>点右上角「管理细项」逐笔录入还款日、利率与金额，首页会自动按日期排序。</div>';
   } else {
-    splitCard.innerHTML = state.mortgageSplit
-      .map(
-        (s) => `
-        <div class="item-row" style="cursor:default">
-          <div class="item-info">
-            <span class="item-name">${escapeHtml(s.name)}</span>
-            ${s.note ? `<span class="item-note">${escapeHtml(s.note)}</span>` : ''}
-          </div>
-          <span class="item-amount">${formatMoney(s.amount)}</span>
-        </div>`
-      )
-      .join('');
+    scheduleCard.innerHTML =
+      `<div class="list-rows">${sortedPayments.map((lp) => buildLoanPaymentRowHtml(lp, false)).join('')}</div>` +
+      `<div class="schedule-footer"><span>本月贷款月供合计（${sortedPayments.length} 笔）</span><strong>${formatMoney(t.totalLoanPay)}</strong></div>`;
   }
 
   // Expenses Tab
@@ -338,14 +520,20 @@ function renderAll() {
   renderSimpleList('incomeList', state.incomes, 'income', true);
 
   // Assets Tab
+  document.getElementById('investTotalBadge').textContent = formatMoney(t.totalInvest);
+  renderInvestmentsSection();
+
   document.getElementById('cashTotalBadge').textContent = formatMoney(t.totalCash);
   renderSimpleList('cashList', state.cash, 'cash', false);
 
+  document.getElementById('loanPayTotalBadge').textContent = formatMoney(t.totalLoanPay);
+  const loanPayListEl = document.getElementById('loanPayList');
+  loanPayListEl.innerHTML = sortedPayments.length
+    ? sortedPayments.map((lp) => buildLoanPaymentRowHtml(lp, true)).join('')
+    : '<div class="empty-row">暂无记录，点击下方按钮添加每一笔房贷或投资贷款</div>';
+
   document.getElementById('debtTotalBadge').textContent = formatMoney(t.totalDebt);
   renderSimpleList('debtList', state.loans, 'loans', false);
-
-  document.getElementById('splitTotalBadge').textContent = formatMoney(t.totalSplit);
-  renderSimpleList('splitList', state.mortgageSplit, 'mortgageSplit', false);
 
   // Settings last saved
   const savedEl = document.getElementById('lastSavedText');
@@ -394,34 +582,60 @@ function openModal(ctx) {
   modalContext = ctx;
   const backdrop = document.getElementById('modalBackdrop');
   const titleEl = document.getElementById('modalTitle');
-  const nameWrap = document.getElementById('fieldNameWrap');
-  const amountWrap = document.getElementById('fieldAmountWrap');
-  const noteWrap = document.getElementById('fieldNoteWrap');
+  const isInvest = ctx.mode === 'add-invest' || ctx.mode === 'edit-invest';
+  const isLoanPay = ctx.mode === 'add-loan-pay' || ctx.mode === 'edit-loan-pay';
+
+  titleEl.textContent = ctx.title;
+
+  // Toggle visibility
+  const showName = !ctx.hideName && !isInvest;
+  document.getElementById('fieldNameWrap').classList.toggle('hidden', !showName);
+  document.getElementById('fieldInvestMeta').classList.toggle('hidden', !isInvest);
+  document.getElementById('fieldInstitutionWrap').classList.toggle('hidden', !isInvest);
+  document.getElementById('fieldLoanMeta1').classList.toggle('hidden', !isLoanPay);
+  document.getElementById('fieldLoanMeta2').classList.toggle('hidden', !isLoanPay);
+  document.getElementById('fieldLoanMeta3').classList.toggle('hidden', !isLoanPay);
+  document.getElementById('fieldAmountWrap').classList.toggle('hidden', Boolean(ctx.hideAmount));
+  document.getElementById('fieldNoteWrap').classList.toggle('hidden', Boolean(ctx.hideNote));
+
+  document.getElementById('labelName').textContent = isLoanPay ? '贷款名称（如 投资房房贷 #1 / 投资贷）' : '名称';
+  document.getElementById('labelAmount').textContent = isLoanPay ? '每月还款额 (CAD)' : '金额 (CAD)';
+
   const inputName = document.getElementById('inputName');
   const inputAmount = document.getElementById('inputAmount');
   const inputNote = document.getElementById('inputNote');
-  const delBtn = document.getElementById('btnDeleteItem');
 
-  titleEl.textContent = ctx.title;
-  nameWrap.classList.toggle('hidden', Boolean(ctx.hideName));
-  amountWrap.classList.toggle('hidden', Boolean(ctx.hideAmount));
-  noteWrap.classList.toggle('hidden', Boolean(ctx.hideNote));
-
-  inputName.required = !ctx.hideName;
+  inputName.required = showName;
   inputAmount.required = !ctx.hideAmount;
 
   inputName.value = ctx.name || '';
   inputAmount.value = ctx.amount !== undefined && ctx.amount !== null ? String(ctx.amount) : '';
   inputNote.value = ctx.note || '';
 
-  delBtn.classList.toggle('hidden', !ctx.canDelete);
+  if (isInvest) {
+    document.getElementById('inputOwner').value = ctx.owner || 'James';
+    document.getElementById('inputAcctType').value = ctx.accountType || 'TFSA';
+    document.getElementById('inputInstitution').value = ctx.institution || '';
+  }
+
+  if (isLoanPay) {
+    document.getElementById('inputLoanCategory').value = ctx.category || 'mortgage';
+    document.getElementById('inputLoanOwner').value = ctx.owner || '';
+    document.getElementById('inputDueDay').value = ctx.dueDay || '';
+    document.getElementById('inputRate').value = ctx.rate || '';
+    document.getElementById('inputRateType').value = ctx.rateType || 'Variable';
+  }
+
+  document.getElementById('btnDeleteItem').classList.toggle('hidden', !ctx.canDelete);
   backdrop.classList.remove('hidden');
 
   setTimeout(() => {
-    if (!ctx.hideAmount && ctx.focusAmount) {
+    if (isInvest && !ctx.institution) {
+      document.getElementById('inputInstitution').focus();
+    } else if (!ctx.hideAmount && ctx.focusAmount) {
       inputAmount.focus();
       inputAmount.select();
-    } else if (!ctx.hideName) {
+    } else if (showName) {
       inputName.focus();
     }
   }, 60);
@@ -468,6 +682,43 @@ function handleModalSubmit(e) {
     item.name = name;
     item.amount = amount;
     item.note = note;
+  } else if (modalContext.mode === 'add-invest') {
+    const owner = document.getElementById('inputOwner').value.trim() || 'James';
+    const accountType = document.getElementById('inputAcctType').value;
+    const institution = document.getElementById('inputInstitution').value.trim();
+    state.investments.push({ id: uid('inv'), owner, accountType, institution, amount, note });
+  } else if (modalContext.mode === 'edit-invest') {
+    const item = state.investments.find((i) => i.id === modalContext.itemId);
+    if (!item) return;
+    item.owner = document.getElementById('inputOwner').value.trim() || 'James';
+    item.accountType = document.getElementById('inputAcctType').value;
+    item.institution = document.getElementById('inputInstitution').value.trim();
+    item.amount = amount;
+    item.note = note;
+  } else if (modalContext.mode === 'add-loan-pay') {
+    if (!name) return;
+    state.loanPayments.push({
+      id: uid('lp'),
+      name,
+      category: document.getElementById('inputLoanCategory').value,
+      owner: document.getElementById('inputLoanOwner').value.trim(),
+      dueDay: parseDueDay(document.getElementById('inputDueDay').value),
+      rate: document.getElementById('inputRate').value.trim(),
+      rateType: document.getElementById('inputRateType').value,
+      amount,
+      note
+    });
+  } else if (modalContext.mode === 'edit-loan-pay') {
+    const item = state.loanPayments.find((i) => i.id === modalContext.itemId);
+    if (!item || !name) return;
+    item.name = name;
+    item.category = document.getElementById('inputLoanCategory').value;
+    item.owner = document.getElementById('inputLoanOwner').value.trim();
+    item.dueDay = parseDueDay(document.getElementById('inputDueDay').value);
+    item.rate = document.getElementById('inputRate').value.trim();
+    item.rateType = document.getElementById('inputRateType').value;
+    item.amount = amount;
+    item.note = note;
   }
 
   saveState();
@@ -485,7 +736,10 @@ function handleModalDelete() {
     if (listKey === 'income') state.incomes = state.incomes.filter((i) => i.id !== modalContext.itemId);
     else if (listKey === 'cash') state.cash = state.cash.filter((i) => i.id !== modalContext.itemId);
     else if (listKey === 'loans') state.loans = state.loans.filter((i) => i.id !== modalContext.itemId);
-    else if (listKey === 'mortgageSplit') state.mortgageSplit = state.mortgageSplit.filter((i) => i.id !== modalContext.itemId);
+  } else if (modalContext.mode === 'edit-invest') {
+    state.investments = state.investments.filter((i) => i.id !== modalContext.itemId);
+  } else if (modalContext.mode === 'edit-loan-pay') {
+    state.loanPayments = state.loanPayments.filter((i) => i.id !== modalContext.itemId);
   }
   saveState();
   renderAll();
@@ -496,7 +750,6 @@ function getSimpleArray(listKey) {
   if (listKey === 'income') return state.incomes;
   if (listKey === 'cash') return state.cash;
   if (listKey === 'loans') return state.loans;
-  if (listKey === 'mortgageSplit') return state.mortgageSplit;
   return null;
 }
 
@@ -524,14 +777,31 @@ function exportJson() {
 }
 
 function exportCsv() {
-  const rows = [['Category', 'Item', 'Amount_CAD', 'Note']];
+  const rows = [['Category', 'Item', 'Amount_CAD', 'Meta', 'Note']];
   state.expenseGroups.forEach((g) => {
-    g.items.forEach((i) => rows.push([g.name, i.name, i.amount.toFixed(2), i.note || '']));
+    g.items.forEach((i) => rows.push([g.name, i.name, i.amount.toFixed(2), '', i.note || '']));
   });
-  state.incomes.forEach((i) => rows.push(['Income', i.name, i.amount.toFixed(2), i.note || '']));
-  state.cash.forEach((i) => rows.push(['Cash', i.name, i.amount.toFixed(2), i.note || '']));
-  state.loans.forEach((i) => rows.push(['Mortgage_Loan', i.name, i.amount.toFixed(2), i.note || '']));
-  state.mortgageSplit.forEach((i) => rows.push(['Mortgage_Split', i.name, i.amount.toFixed(2), i.note || '']));
+  state.incomes.forEach((i) => rows.push(['Income', i.name, i.amount.toFixed(2), '', i.note || '']));
+  state.cash.forEach((i) => rows.push(['Cash', i.name, i.amount.toFixed(2), '', i.note || '']));
+  state.investments.forEach((i) =>
+    rows.push([
+      `Investment_${i.owner}_${i.accountType}`,
+      i.institution || '(Unspecified)',
+      i.amount.toFixed(2),
+      `${i.owner} / ${i.accountType}`,
+      i.note || ''
+    ])
+  );
+  sortLoanPayments(state.loanPayments).forEach((lp) =>
+    rows.push([
+      lp.category === 'investment' ? 'LoanPay_Investment' : 'LoanPay_Mortgage',
+      lp.name,
+      lp.amount.toFixed(2),
+      `Day ${lp.dueDay || '-'} | ${lp.owner || '-'} | ${lp.rate ? lp.rate + '%' : '-'} ${lp.rateType || ''}`,
+      lp.note || ''
+    ])
+  );
+  state.loans.forEach((i) => rows.push(['Loan_Balance', i.name, i.amount.toFixed(2), '', i.note || '']));
 
   const csv = rows
     .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
@@ -644,11 +914,26 @@ function bindEvents() {
   document.getElementById('btnAddDebt').addEventListener('click', () => {
     openModal({ mode: 'add-simple', listKey: 'loans', title: '添加贷款余额' });
   });
-  document.getElementById('btnAddSplit').addEventListener('click', () => {
-    openModal({ mode: 'add-simple', listKey: 'mortgageSplit', title: '添加房贷分摊' });
+  document.getElementById('btnAddInvest').addEventListener('click', () => {
+    openModal({
+      mode: 'add-invest',
+      title: '添加投资账户 / 机构',
+      owner: 'James',
+      accountType: 'TFSA',
+      institution: ''
+    });
+  });
+  document.getElementById('btnAddLoanPay').addEventListener('click', () => {
+    openModal({
+      mode: 'add-loan-pay',
+      title: '添加房贷 / 投资贷款月供',
+      category: 'mortgage',
+      owner: 'James',
+      rateType: 'Variable'
+    });
   });
 
-  // Delegated clicks
+  // Delegated: Expense Groups
   document.getElementById('expenseGroupsContainer').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
@@ -685,7 +970,62 @@ function bindEvents() {
     }
   });
 
-  ['incomeList', 'cashList', 'debtList', 'splitList'].forEach((id) => {
+  // Delegated: Investments
+  document.getElementById('investGroupsContainer').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    if (action === 'add-invest-inst') {
+      openModal({
+        mode: 'add-invest',
+        title: `新增机构 · ${btn.dataset.owner} ${btn.dataset.acctType}`,
+        owner: btn.dataset.owner,
+        accountType: btn.dataset.acctType,
+        institution: ''
+      });
+    } else if (action === 'edit-invest') {
+      const item = state.investments.find((i) => i.id === btn.dataset.itemId);
+      if (!item) return;
+      openModal({
+        mode: 'edit-invest',
+        itemId: item.id,
+        title: '编辑投资账户',
+        owner: item.owner,
+        accountType: item.accountType,
+        institution: item.institution,
+        amount: item.amount.toFixed(2),
+        note: item.note,
+        canDelete: true,
+        focusAmount: Boolean(item.institution)
+      });
+    }
+  });
+
+  // Delegated: Loan Payments
+  document.getElementById('loanPayList').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action="edit-loan-pay"]');
+    if (!btn) return;
+    const item = state.loanPayments.find((i) => i.id === btn.dataset.itemId);
+    if (!item) return;
+    openModal({
+      mode: 'edit-loan-pay',
+      itemId: item.id,
+      title: '编辑贷款月供明细',
+      name: item.name,
+      category: item.category,
+      owner: item.owner,
+      dueDay: item.dueDay || '',
+      rate: item.rate || '',
+      rateType: item.rateType || 'Variable',
+      amount: item.amount.toFixed(2),
+      note: item.note,
+      canDelete: true,
+      focusAmount: true
+    });
+  });
+
+  // Delegated: Simple Lists
+  ['incomeList', 'cashList', 'debtList'].forEach((id) => {
     document.getElementById(id).addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-action="edit-simple"]');
       if (!btn) return;
