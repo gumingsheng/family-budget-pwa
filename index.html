@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>家庭月度预算</title>
-  <meta name="description" content="本地离线家庭月度收支、房产固定支出、现金与贷款预算工具" />
+  <meta name="description" content="本地离线家庭月度收支、房产固定支出、投资账户与贷款还款日历工具" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="家庭预算" />
@@ -81,9 +81,21 @@
         </div>
         <div class="kpi-pair">
           <div class="kpi-card">
-            <span class="stat-label">现金储备</span>
+            <span class="stat-label">现金储备 (Cash)</span>
             <strong class="kpi-value" id="overviewCash">$0.00</strong>
             <span class="kpi-sub" id="overviewCashMonths">可覆盖 0.0 个月固定支出</span>
+          </div>
+          <div class="kpi-card kpi-accent">
+            <span class="stat-label">总投资账户</span>
+            <strong class="kpi-value" id="overviewInvest">$0.00</strong>
+            <span class="kpi-sub" id="overviewInvestCount">TFSA / RRSP / Non-Reg</span>
+          </div>
+        </div>
+        <div class="kpi-pair mt-12">
+          <div class="kpi-card">
+            <span class="stat-label">现金 + 总投资</span>
+            <strong class="kpi-value" id="overviewLiquidTotal">$0.00</strong>
+            <span class="kpi-sub">流动资产合计</span>
           </div>
           <div class="kpi-card">
             <span class="stat-label">总贷款余额（含DUKA）</span>
@@ -93,10 +105,10 @@
         </div>
 
         <div class="section-header">
-          <h2>房贷月供分摊</h2>
-          <button class="link-btn" data-goto="assets" type="button">调整</button>
+          <h2>贷款还款日历（按还款日排序）</h2>
+          <button class="link-btn" data-goto="assets" type="button">管理细项</button>
         </div>
-        <div class="card" id="overviewSplitCard"></div>
+        <div class="card" id="overviewLoanScheduleCard"></div>
       </section>
 
       <!-- Tab 2: Expenses -->
@@ -129,7 +141,21 @@
 
       <!-- Tab 4: Assets & Debt -->
       <section class="tab-panel" id="tab-assets" aria-label="资产">
+        <!-- Investments (New v2) -->
         <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>投资账户 (Investments)</h3>
+              <p class="card-sub">按人分开，每类可添加多个机构（如 Manulife / Wealthsimple）</p>
+            </div>
+            <strong class="card-total accent" id="investTotalBadge">$0.00</strong>
+          </div>
+          <div id="investGroupsContainer"></div>
+          <button class="row-add-btn" id="btnAddInvest" type="button">+ 添加投资账户 / 机构</button>
+        </div>
+
+        <!-- Cash -->
+        <div class="card mt-16">
           <div class="card-header">
             <div>
               <h3>现金账户 (Cash)</h3>
@@ -141,28 +167,30 @@
           <button class="row-add-btn" id="btnAddCash" type="button">+ 添加现金账户</button>
         </div>
 
+        <!-- Loan Payment Schedule (New v2, sorted by dueDay) -->
         <div class="card mt-16">
           <div class="card-header">
             <div>
-              <h3>房贷与贷款余额 (Mortgage & Loans)</h3>
+              <h3>房贷与投资贷款月供明细</h3>
+              <p class="card-sub">按每月还款日排序，支持记录利率、类型与归属人</p>
+            </div>
+            <strong class="card-total" id="loanPayTotalBadge">$0.00</strong>
+          </div>
+          <div class="list-rows" id="loanPayList"></div>
+          <button class="row-add-btn" id="btnAddLoanPay" type="button">+ 添加一笔房贷 / 投资贷款</button>
+        </div>
+
+        <!-- Debt Balances (Existing v1 preserved) -->
+        <div class="card mt-16">
+          <div class="card-header">
+            <div>
+              <h3>总贷款余额 (Mortgage & Loans)</h3>
               <p class="card-sub">含自住房、投资房、LOC、B2B、DUKA</p>
             </div>
             <strong class="card-total" id="debtTotalBadge">$0.00</strong>
           </div>
           <div class="list-rows" id="debtList"></div>
-          <button class="row-add-btn" id="btnAddDebt" type="button">+ 添加贷款项</button>
-        </div>
-
-        <div class="card mt-16">
-          <div class="card-header">
-            <div>
-              <h3>房贷月供分摊</h3>
-              <p class="card-sub">记录 James / Yoyo 各自承担金额</p>
-            </div>
-            <strong class="card-total" id="splitTotalBadge">$0.00</strong>
-          </div>
-          <div class="list-rows" id="splitList"></div>
-          <button class="row-add-btn" id="btnAddSplit" type="button">+ 添加分摊人</button>
+          <button class="row-add-btn" id="btnAddDebt" type="button">+ 添加贷款余额项</button>
         </div>
       </section>
 
@@ -176,7 +204,7 @@
             </svg>
           </div>
           <div>
-            <strong>100% 本地隐私存储</strong>
+            <strong>100% 本地隐私存储 · v2</strong>
             <p>所有金额仅保存在你当前设备的浏览器本地存储（localStorage）中，不会上传到任何服务器。</p>
             <p class="last-saved" id="lastSavedText">上次保存：尚未保存</p>
           </div>
@@ -188,7 +216,7 @@
         <div class="card">
           <button class="menu-row" id="btnImportJson" type="button">
             <span>导入 JSON 备份 / 初始数据</span>
-            <span class="menu-hint">从文件恢复</span>
+            <span class="menu-hint">兼容 v1 / v2</span>
           </button>
           <button class="menu-row" id="btnExportJson" type="button">
             <span>导出 JSON 备份</span>
@@ -196,7 +224,7 @@
           </button>
           <button class="menu-row" id="btnExportCsv" type="button">
             <span>导出 CSV 表格（Excel 可开）</span>
-            <span class="menu-hint">对账用</span>
+            <span class="menu-hint">含投资与月供</span>
           </button>
         </div>
 
@@ -274,7 +302,23 @@
   <!-- Hidden file input for JSON import -->
   <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
 
-  <!-- Bottom Sheet Modal -->
+  <!-- Suggestions -->
+  <datalist id="ownerSuggestions">
+    <option value="James"></option>
+    <option value="Yoyo"></option>
+    <option value="Joint"></option>
+  </datalist>
+  <datalist id="institutionSuggestions">
+    <option value="Wealthsimple"></option>
+    <option value="Manulife"></option>
+    <option value="IBKR"></option>
+    <option value="Questrade"></option>
+    <option value="TD"></option>
+    <option value="RBC"></option>
+    <option value="Sun Life"></option>
+  </datalist>
+
+  <!-- Bottom Sheet Modal (Standard + v2 Dynamic Fields) -->
   <div class="modal-backdrop hidden" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-sheet">
       <div class="sheet-handle"></div>
@@ -283,18 +327,80 @@
         <button class="icon-btn" id="btnCloseModal" type="button" aria-label="关闭">✕</button>
       </div>
       <form id="modalForm" class="modal-body">
+        <!-- Standard Name -->
         <div class="field" id="fieldNameWrap">
-          <label for="inputName">名称</label>
-          <input id="inputName" type="text" placeholder="例如：Property Tax" autocomplete="off" required />
+          <label for="inputName" id="labelName">名称</label>
+          <input id="inputName" type="text" placeholder="例如：Property Tax" autocomplete="off" />
         </div>
+
+        <!-- Investment Fields (v2) -->
+        <div class="field-row hidden" id="fieldInvestMeta">
+          <div class="field">
+            <label for="inputOwner">归属人</label>
+            <input id="inputOwner" type="text" list="ownerSuggestions" placeholder="James / Yoyo" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="inputAcctType">账户类型</label>
+            <select id="inputAcctType">
+              <option value="TFSA">TFSA</option>
+              <option value="RRSP">RRSP</option>
+              <option value="Non-Registered">Non-Registered</option>
+              <option value="FHSA">FHSA</option>
+              <option value="RESP">RESP</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="field hidden" id="fieldInstitutionWrap">
+          <label for="inputInstitution">投资机构</label>
+          <input id="inputInstitution" type="text" list="institutionSuggestions" placeholder="例如：Manulife、Wealthsimple、IBKR" autocomplete="off" />
+        </div>
+
+        <!-- Loan Payment Fields (v2) -->
+        <div class="field-row hidden" id="fieldLoanMeta1">
+          <div class="field">
+            <label for="inputLoanCategory">贷款类型</label>
+            <select id="inputLoanCategory">
+              <option value="mortgage">房贷 (Mortgage)</option>
+              <option value="investment">投资贷款 (Investment Loan)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="inputLoanOwner">名下归属</label>
+            <input id="inputLoanOwner" type="text" list="ownerSuggestions" placeholder="James / Yoyo" autocomplete="off" />
+          </div>
+        </div>
+        <div class="field-row hidden" id="fieldLoanMeta2">
+          <div class="field">
+            <label for="inputDueDay">每月还款日 (1-31)</label>
+            <input id="inputDueDay" type="number" min="1" max="31" inputmode="numeric" placeholder="例如：15" />
+          </div>
+          <div class="field">
+            <label for="inputRate">利率 %（可选）</label>
+            <input id="inputRate" type="text" inputmode="decimal" placeholder="例如：4.85" />
+          </div>
+        </div>
+        <div class="field hidden" id="fieldLoanMeta3">
+          <label for="inputRateType">利率类型</label>
+          <select id="inputRateType">
+            <option value="Variable">Variable（浮动）</option>
+            <option value="Fixed">Fixed（固定）</option>
+            <option value="LOC">LOC / Prime</option>
+          </select>
+        </div>
+
+        <!-- Amount -->
         <div class="field" id="fieldAmountWrap">
-          <label for="inputAmount">金额 (CAD)</label>
-          <input id="inputAmount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" required />
+          <label for="inputAmount" id="labelAmount">金额 (CAD)</label>
+          <input id="inputAmount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" />
         </div>
+
+        <!-- Optional Note -->
         <div class="field" id="fieldNoteWrap">
           <label for="inputNote">备注（可选）</label>
-          <input id="inputNote" type="text" placeholder="例如：每月15日自动扣款" autocomplete="off" />
+          <input id="inputNote" type="text" placeholder="例如：自动扣款备注 / 到期日" autocomplete="off" />
         </div>
+
         <div class="modal-actions">
           <button class="btn btn-danger hidden" id="btnDeleteItem" type="button">删除</button>
           <button class="btn btn-primary btn-grow" id="btnSaveItem" type="submit">保存</button>
